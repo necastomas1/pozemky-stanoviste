@@ -1,4 +1,10 @@
-// Adresa nasazeného Google Apps Scriptu (Nasadit → Webová aplikace → URL končící /exec).
-// Používá ji appka (poznámky, sloupy VO) i mapka pro občany v hlaseni/.
-// Dokud je prázdná, appka funguje bez poznámek a bez veřejného osvětlení.
+// Adresa nasazeného Google Apps Scriptu pro poznámky zastupitelů (apps-script/Poznamky.gs,
+// Nasadit → Webová aplikace → URL končící /exec). Dokud je prázdná, appka funguje bez poznámek.
 window.API_URL = '';
+
+// Kontakt, kam mají občané hlásit poruchy veřejného osvětlení (ukazuje se v mapce hlaseni/).
+window.OBEC_KONTAKT = {
+  nazev: 'Obecní úřad Stanoviště',
+  tel: '',     // např. '+420 123 456 789'
+  email: ''    // např. 'obec@stanoviste.cz'
+};

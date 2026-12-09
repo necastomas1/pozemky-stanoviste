@@ -278,35 +278,35 @@ function renderNotesCfg() {
   $('#cSave').onclick = async () => {
     ls.set('notesAuthor', $('#cAuth').value.trim()); ls.set('notesKey', $('#cKey').value);
     $('#cMsg').textContent = 'Ověřuji…';
-    try { notes = (await api({action: 'list'})).notes; drawNoteMarks(); await voInit(); renderVoMenu(); $('#cMsg').textContent = `Hotovo, načteno ${notes.length} poznámek.`; }
+    try { notes = (await api({action: 'list'})).notes; drawNoteMarks(); $('#cMsg').textContent = `Hotovo, načteno ${notes.length} poznámek.`; }
     catch (e) { $('#cMsg').textContent = e.message === 'heslo' ? 'Špatné heslo.' : 'Nepodařilo se připojit.'; }
   };
 }
 
 /* ---------- veřejné osvětlení (VO) ---------- */
-let sloupy = [], poruchy = [], voOn = ls.get('vo', '1') === '1', survey = false, lastPos = null, armed = false;
+// Zveřejněné sloupy jsou v data/sloupy.json. Nově zaměřené se ukládají v telefonu,
+// dokud je neodešleš (menu ☰ → Veřejné osvětlení → Odeslat zaměřené sloupy).
+let sloupy = [], nove = [], voOn = ls.get('vo', '1') === '1', survey = false, lastPos = null, armed = false;
 const voLayer = L.layerGroup();
 const HLASENI_URL = new URL('hlaseni/', location.href).href;
-const openRep = c => poruchy.filter(p => String(p.sloup) === String(c) && p.stav !== 'vyřízeno');
+const saveNove = () => ls.set('voNove', JSON.stringify(nove));
+try { nove = JSON.parse(ls.get('voNove', '[]')) || []; } catch { nove = []; }
 
 async function voInit() {
-  if (!notesOn()) { $('#bVo').hidden = true; return; }
+  try { sloupy = await fetch('data/sloupy.json', {cache: 'no-cache'}).then(r => r.ok ? r.json() : []); } catch { sloupy = []; }
   $('#bVo').hidden = false; $('#bVo').classList.toggle('on', voOn);
   if (voOn) map.addLayer(voLayer);
-  try {
-    sloupy = (await api({action: 'vo_list'}, true)).sloupy;
-    if (key()) poruchy = (await api({action: 'report_list'})).poruchy;
-    drawVo();
-  } catch (e) { console.warn(e); }
+  drawVo();
 }
+const allPoles = () => [...sloupy.map(s => ({...s, nove: false})), ...nove.map(s => ({...s, nove: true}))];
+function nextNo() { return String(allPoles().reduce((m, s) => Math.max(m, parseInt(s.c, 10) || 0), 0) + 1); }
 function drawVo() {
   voLayer.clearLayers();
   const lab = map.getZoom() >= 17;
-  sloupy.forEach(s => {
-    const bad = s.porucha || openRep(s.cislo).length > 0;
-    voLayer.addLayer(L.circleMarker([s.lat, s.lng], {pane: 'markerPane', radius: 7, color: '#fff', weight: 2, fillColor: bad ? '#d62828' : '#ffd21f', fillOpacity: 1})
-      .on('click', () => survey ? null : openSloup(s.id)));
-    if (lab) voLayer.addLayer(L.marker([s.lat, s.lng], {interactive: false, icon: L.divIcon({className: 'lbl vo', html: esc(s.cislo), iconSize: null})}));
+  allPoles().forEach(s => {
+    voLayer.addLayer(L.circleMarker([s.lat, s.lng], {pane: 'markerPane', radius: 7, color: s.nove ? '#1a73e8' : '#fff', weight: 2.5, fillColor: '#ffd21f', fillOpacity: 1})
+      .on('click', () => survey ? null : openSloup(s)));
+    if (lab) voLayer.addLayer(L.marker([s.lat, s.lng], {interactive: false, icon: L.divIcon({className: 'lbl vo', html: esc(s.c), iconSize: null})}));
   });
 }
 map.on('zoomend', () => { if (voOn) drawVo(); });
@@ -315,60 +315,50 @@ $('#bVo').onclick = () => {
   voOn ? (map.addLayer(voLayer), drawVo()) : map.removeLayer(voLayer);
 };
 
-const fmtD = d => d ? new Date(d).toLocaleString('cs-CZ', {day: 'numeric', month: 'numeric', year: 'numeric', hour: '2-digit', minute: '2-digit'}) : '';
-function repHtml(p) {
-  const st = p.stav || 'nové';
-  return `<div class="note"><div><b>${esc(p.druh || 'Porucha')}</b>${p.popis ? ' – ' + esc(p.popis) : ''}</div>
-    <div class="meta"><span>${fmtD(p.datum)}${p.jmeno ? ' · ' + esc(p.jmeno) : ''}${p.kontakt ? ' · ' + esc(p.kontakt) : ''}</span><span class="st st-${st === 'vyřízeno' ? 'ok' : st === 'v řešení' ? 'wip' : 'new'}">${esc(st)}</span></div>
-    ${key() && st !== 'vyřízeno' ? `<div class="row">${st === 'nové' ? `<button class="btn" data-rep="${esc(p.id)}" data-st="v řešení">V řešení</button>` : ''}<button class="btn pri" data-rep="${esc(p.id)}" data-st="vyřízeno">Vyřízeno</button></div>` : ''}</div>`;
-}
-function bindRep(box, again) {
-  box.querySelectorAll('[data-rep]').forEach(b => b.onclick = async () => {
-    b.disabled = true;
-    try { await api({action: 'report_set', id: b.dataset.rep, stav: b.dataset.st}); const p = poruchy.find(x => x.id === b.dataset.rep); if (p) p.stav = b.dataset.st;
-      sloupy = (await api({action: 'vo_list'}, true)).sloupy; drawVo(); again(); }
-    catch (e) { b.disabled = false; b.textContent = 'Chyba – zkusit znovu'; }
-  });
-}
-function openSloup(id) {
-  const s = sloupy.find(x => x.id === id); if (!s) return;
+function openSloup(s) {
   highlight(null);
-  const reps = poruchy.filter(p => String(p.sloup) === String(s.cislo)).sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
-  let h = `<h2>Sloup VO č. ${esc(s.cislo)}</h2><span class="tag" style="background:${openRep(s.cislo).length || s.porucha ? '#d62828' : '#b89400'}">Veřejné osvětlení${openRep(s.cislo).length || s.porucha ? ' · nahlášená porucha' : ''}</span>`;
-  h += `<h3>Hlášení poruch</h3>` + (key() ? (reps.length ? reps.slice(0, 8).map(repHtml).join('') : '<p class="mut">Žádné hlášení.</p>') : '<p class="mut">Hlášení uvidíš po zadání hesla v menu ☰.</p>');
-  if (key()) h += `<h3>Úpravy</h3><div class="row"><input class="txt" id="sCislo" value="${esc(s.cislo)}" style="max-width:110px" aria-label="Číslo sloupu"><button class="btn" id="sSaveNo">Změnit číslo</button></div>
-    <div class="row"><button class="btn" id="sMove">Přesunout na mou polohu</button><button class="btn" id="sDel" style="color:#b23a48">Smazat sloup</button></div><p class="mut" id="sMsg"></p>`;
+  let h = `<h2>Sloup VO č. ${esc(s.c)}</h2><span class="tag" style="background:${s.nove ? '#1a73e8' : '#b89400'}">${s.nove ? 'Nově zaměřený – zatím jen v tomto telefonu' : 'Veřejné osvětlení'}</span>`;
+  if (s.nove) h += `<div class="row"><input class="txt" id="sCislo" value="${esc(s.c)}" style="max-width:110px" aria-label="Číslo sloupu"><button class="btn" id="sSaveNo">Změnit číslo</button></div>
+    <div class="row"><button class="btn" id="sMove">Přesunout na mou polohu</button><button class="btn" id="sDel" style="color:#b23a48">Smazat</button></div><p class="mut" id="sMsg"></p>`;
+  else h += `<p class="mut">Zveřejněný sloup. Opravu polohy nebo čísla mi napiš do chatu.</p>`;
   h += `<div class="links"><a class="btn" href="https://www.google.com/maps/dir/?api=1&destination=${s.lat},${s.lng}" target="_blank" rel="noopener">Navigovat</a></div>`;
   $('#sheetBody').innerHTML = h; show('sheet');
-  bindRep($('#sheetBody'), () => openSloup(id));
-  if (!key()) return;
-  const msg = t => $('#sMsg').textContent = t;
-  $('#sSaveNo').onclick = async () => { const c = $('#sCislo').value.trim(); if (!c) return; try { await api({action: 'vo_update', id, cislo: c}); s.cislo = c; drawVo(); msg('Číslo změněno.'); } catch (e) { msg('Nepodařilo se: ' + e.message); } };
-  $('#sMove').onclick = async () => {
+  if (!s.nove) return;
+  const n = nove.find(x => x.id === s.id), msg = t => $('#sMsg').textContent = t;
+  $('#sSaveNo').onclick = () => { const c = $('#sCislo').value.trim(); if (!c) return;
+    if (allPoles().some(x => x.c === c && x.id !== s.id)) { msg('Číslo ' + c + ' už má jiný sloup.'); return; }
+    n.c = c; saveNove(); drawVo(); msg('Číslo změněno.'); };
+  $('#sMove').onclick = () => {
     if (!lastPos || Date.now() - lastPos.t > 30000) { msg('Zapni polohu (◎) a počkej na přesné určení.'); return; }
-    try { await api({action: 'vo_update', id, lat: lastPos.ll[0], lng: lastPos.ll[1]}); s.lat = lastPos.ll[0]; s.lng = lastPos.ll[1]; drawVo(); msg(`Přesunuto (přesnost ±${Math.round(lastPos.acc)} m).`); } catch (e) { msg('Nepodařilo se: ' + e.message); }
+    n.lat = +lastPos.ll[0].toFixed(7); n.lng = +lastPos.ll[1].toFixed(7); saveNove(); drawVo(); msg(`Přesunuto (přesnost ±${Math.round(lastPos.acc)} m).`);
   };
-  $('#sDel').onclick = async () => {
-    const b = $('#sDel'); if (b.dataset.c !== '1') { b.dataset.c = '1'; b.textContent = 'Opravdu smazat?'; return; }
-    try { await api({action: 'vo_delete', id}); sloupy = sloupy.filter(x => x.id !== id); drawVo(); $('#sheet').hidden = true; } catch (e) { msg('Nepodařilo se: ' + e.message); }
-  };
+  $('#sDel').onclick = () => { const b = $('#sDel'); if (b.dataset.c !== '1') { b.dataset.c = '1'; b.textContent = 'Opravdu smazat?'; return; }
+    nove = nove.filter(x => x.id !== s.id); saveNove(); drawVo(); $('#sheet').hidden = true; };
 }
 
+function exportText() {
+  return 'Sloupy VO Stanoviště – zaměřeno ' + new Date().toLocaleDateString('cs-CZ') + '\n' +
+    JSON.stringify(nove.map(({c, lat, lng}) => ({c, lat, lng})));
+}
 function renderVoMenu() {
   const box = $('#voCfg'); if (!box) return;
-  if (!notesOn()) { box.innerHTML = '<p class="mut">Zapne se spolu s poznámkami (napojení na tabulku).</p>'; return; }
-  const open = poruchy.filter(p => p.stav !== 'vyřízeno').sort((a, b) => String(b.datum).localeCompare(String(a.datum)));
-  box.innerHTML = `<p class="mut">Počet sloupů v mapě: <b>${sloupy.length}</b>${key() ? ` · nevyřízená hlášení: <b>${open.length}</b>` : ''}</p>
-    ${key() ? '<button class="btn pri" id="bSurvey">Zaměřovat sloupy v terénu</button>' : '<p class="mut">Zaměřování a hlášení jsou dostupné po zadání hesla.</p>'}
-    <p class="mut" style="margin-top:12px">Mapka pro občany (hlášení poruch):<br><a href="${HLASENI_URL}" target="_blank" rel="noopener">${HLASENI_URL}</a></p>
-    ${key() && open.length ? '<h3>Nevyřízená hlášení</h3><div id="repList">' + open.map(p => `<div class="cat" data-sl="${esc(p.sloup)}" data-ll="${p.lat},${p.lng}"><span class="sw" style="background:#d62828"></span><span>${p.sloup ? 'Sloup č. ' + esc(p.sloup) : 'Bez čísla'} – ${esc(p.druh || 'porucha')}</span><span class="n">${fmtD(p.datum)}</span></div>`).join('') + '</div>' : ''}`;
-  if ($('#bSurvey')) $('#bSurvey').onclick = startSurvey;
-  box.querySelectorAll('[data-sl]').forEach(d => d.onclick = () => {
-    $('#menu').hidden = true;
-    const s = sloupy.find(x => String(x.cislo) === d.dataset.sl);
-    if (s) { map.setView([s.lat, s.lng], 19); openSloup(s.id); }
-    else { const [la, lo] = d.dataset.ll.split(',').map(Number); if (la) map.setView([la, lo], 19); }
-  });
+  box.innerHTML = `<p class="mut">Zveřejněných sloupů: <b>${sloupy.length}</b> · nově zaměřených v tomto telefonu: <b>${nove.length}</b></p>
+    <button class="btn pri" id="bSurvey">Zaměřovat sloupy v terénu</button>
+    ${nove.length ? `<div class="row"><button class="btn" id="bExport">Odeslat zaměřené sloupy</button><button class="btn" id="bCopy">Zkopírovat</button></div>
+      <p class="mut small" id="exMsg">Data pošli Claudovi do chatu, nahraje je do mapky. Po zveřejnění je tady smaž tlačítkem níže.</p>
+      <button class="del" id="bClear" style="margin-top:6px">Smazat zaměřené sloupy z telefonu</button>` : ''}
+    <p class="mut" style="margin-top:12px">Mapka pro občany:<br><a href="${HLASENI_URL}" target="_blank" rel="noopener">${HLASENI_URL}</a></p>`;
+  $('#bSurvey').onclick = startSurvey;
+  if (!nove.length) return;
+  const m = t => $('#exMsg').textContent = t;
+  $('#bExport').onclick = async () => {
+    const txt = exportText();
+    try { if (navigator.share) { await navigator.share({title: 'Sloupy VO Stanoviště', text: txt}); return; } } catch (e) { if (e.name === 'AbortError') return; }
+    try { await navigator.clipboard.writeText(txt); m('Zkopírováno – vlož to Claudovi do chatu.'); } catch { m('Nepodařilo se. Použij Zkopírovat.'); }
+  };
+  $('#bCopy').onclick = async () => { try { await navigator.clipboard.writeText(exportText()); m('Zkopírováno – vlož to Claudovi do chatu.'); } catch { m('Kopírování se nepodařilo.'); } };
+  $('#bClear').onclick = () => { const b = $('#bClear'); if (b.dataset.c !== '1') { b.dataset.c = '1'; b.textContent = 'Opravdu smazat ' + nove.length + ' sloupů z telefonu?'; return; }
+    nove = []; saveNove(); drawVo(); renderVoMenu(); };
 }
 
 /* zaměřování */
@@ -382,18 +372,14 @@ function startSurvey() {
 function stopSurvey() { survey = false; $('#survey').hidden = true; if (lastPos && watch !== null) onPos({coords: {latitude: lastPos.ll[0], longitude: lastPos.ll[1], accuracy: lastPos.acc}}); }
 function surveyUpd(t) {
   const acc = lastPos ? Math.round(lastPos.acc) : null;
-  $('#svAcc').innerHTML = t || (acc === null ? 'Čekám na polohu…' : `Přesnost polohy ±${acc} m${acc > 8 ? ' – <b>počkej, až se zpřesní</b>' : ''}`);
+  $('#svAcc').innerHTML = t || (acc === null ? 'Čekám na polohu…' : `Přesnost polohy ±${acc} m${acc > 8 ? ' – <b>počkej, až se zpřesní</b>' : ''} · další číslo: <b>${nextNo()}</b>`);
   $('#svAdd').disabled = !lastPos;
 }
-async function addSloup(ll, how) {
-  $('#svAdd').disabled = true; surveyUpd('Ukládám…');
-  try {
-    const j = await api({action: 'vo_add', lat: ll[0], lng: ll[1], autor: author() || 'neuvedeno'});
-    sloupy.push({...j.sloup, porucha: false}); drawVo();
-    surveyUpd(`Sloup č. <b>${esc(j.sloup.cislo)}</b> uložen ${how}. <button class="del" id="svUndo">vrátit</button>`);
-    $('#svUndo').onclick = async () => { await api({action: 'vo_delete', id: j.sloup.id}); sloupy = sloupy.filter(x => x.id !== j.sloup.id); drawVo(); surveyUpd('Sloup odebrán.'); };
-  } catch (e) { surveyUpd('Nepodařilo se uložit: ' + esc(e.message)); }
-  $('#svAdd').disabled = false;
+function addSloup(ll, how) {
+  const s = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), c: nextNo(), lat: +ll[0].toFixed(7), lng: +ll[1].toFixed(7)};
+  nove.push(s); saveNove(); drawVo();
+  surveyUpd(`Sloup č. <b>${esc(s.c)}</b> uložen ${how}. <button class="del" id="svUndo">vrátit</button>`);
+  $('#svUndo').onclick = () => { nove = nove.filter(x => x.id !== s.id); saveNove(); drawVo(); surveyUpd('Sloup odebrán.'); };
 }
 function surveyTap(latlng) { addSloup([latlng.lat, latlng.lng], 'na místo, kam jsi klepl'); }
 map.on('click', e => { if (survey) surveyTap(e.latlng); });

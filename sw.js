@@ -1,7 +1,7 @@
 // Service worker: appka se otevře i bez signálu (mapa, hranice parcel a už prohlédnuté letecké snímky).
-const V = 'pozemky-v3';
+const V = 'pozemky-v4';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'config.js', 'manifest.webmanifest',
-  'lib/leaflet.js', 'lib/leaflet.css', 'data/pozemky.json', 'data/okoli.json', 'data/orto.json',
+  'lib/leaflet.js', 'lib/leaflet.css', 'data/pozemky.json', 'data/okoli.json', 'data/orto.json', 'data/sloupy.json',
   'orto/overview.jpg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {
