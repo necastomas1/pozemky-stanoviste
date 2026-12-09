@@ -1,3 +1,4 @@
-// Adresa nasazeného Google Apps Scriptu pro poznámky (Nasadit → Webová aplikace → URL).
-// Dokud je prázdná, appka funguje bez poznámek.
-window.NOTES_URL = '';
+// Adresa nasazeného Google Apps Scriptu (Nasadit → Webová aplikace → URL končící /exec).
+// Používá ji appka (poznámky, sloupy VO) i mapka pro občany v hlaseni/.
+// Dokud je prázdná, appka funguje bez poznámek a bez veřejného osvětlení.
+window.API_URL = '';

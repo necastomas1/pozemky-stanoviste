@@ -30,11 +30,18 @@
 </div>
 
 <div id="fabs">
+  <button class="fab" id="bVo" aria-label="Veřejné osvětlení" hidden>💡</button>
   <button class="fab" id="bLayer" aria-label="Letecká mapa">🛰</button>
   <button class="fab" id="bGps" aria-label="Moje poloha">◎</button>
 </div>
 
 <div id="here" hidden></div>
+
+<div id="survey" hidden>
+  <div><b>Zaměřování sloupů VO</b><span class="mut" id="svAcc"></span></div>
+  <div class="row"><button class="btn pri" id="svAdd">+ Sloup tady</button><button class="btn" id="svEnd">Hotovo</button></div>
+  <p class="mut small">Stoupni si ke sloupu a klepni na „+ Sloup tady“, nebo klepni do mapy přesně na sloup.</p>
+</div>
 
 <section id="sheet" class="sheet" hidden>
   <div class="grab"></div>
@@ -51,6 +58,8 @@
   <div id="cats"></div>
   <h3>Poznámky</h3>
   <div id="notesCfg"></div>
+  <h3>Veřejné osvětlení</h3>
+  <div id="voCfg"></div>
   <h3>Instalace na plochu</h3>
   <p class="mut">Android (Chrome): menu ⋮ → <i>Přidat na plochu</i> / <i>Nainstalovat aplikaci</i>.<br>iPhone (Safari): tlačítko Sdílet → <i>Přidat na plochu</i>.</p>
   <p class="mut small">Hranice parcel a ortofoto: ČÚZK, stav k 9. 11. 2026. Mapa má informativní charakter a nenahrazuje výpis z katastru nemovitostí.</p>

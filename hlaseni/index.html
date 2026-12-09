@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f3a5f">
+<title>Nahlásit poruchu veřejného osvětlení · obec Stanoviště</title>
+<meta name="description" content="Nesvítí lampa? Klepněte na sloup v mapě a pošlete hlášení obci Stanoviště.">
+<link rel="icon" href="lampa.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../lib/leaflet.css">
+<style>
+:root{--fg:#1d1d1b;--mut:#62615c;--line:#e2e1da;--acc:#1f3a5f;--warn:#d62828;--safe-b:env(safe-area-inset-bottom,0px);--safe-t:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;height:100%;overflow:hidden;font:16px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--fg)}
+#map{position:absolute;inset:0;background:#e9e8e3}
+.leaflet-container{font:inherit}
+#top{position:absolute;z-index:1000;top:calc(8px + var(--safe-t));left:8px;right:8px;background:rgba(255,255,255,.96);border-radius:14px;padding:10px 14px;box-shadow:0 2px 10px rgba(0,0,0,.2)}
+#top h1{margin:0;font-size:17px;line-height:1.25}
+#top p{margin:2px 0 0;font-size:13px;color:var(--mut)}
+#fabs{position:absolute;z-index:1000;right:12px;bottom:calc(24px + var(--safe-b));display:flex;flex-direction:column;gap:10px}
+.fab{width:54px;height:54px;border-radius:50%;border:0;background:#fff;font-size:24px;box-shadow:0 2px 10px rgba(0,0,0,.3);cursor:pointer;color:var(--fg)}
+.fab.on{background:var(--acc);color:#fff}
+#hint{position:absolute;z-index:1000;left:12px;right:80px;bottom:calc(24px + var(--safe-b));background:#fff;border-radius:14px;padding:10px 12px;box-shadow:0 2px 10px rgba(0,0,0,.3);font-size:14px}
+#hint button{margin-top:6px}
+.sheet{position:absolute;z-index:1100;left:0;right:0;bottom:0;max-height:88%;overflow:auto;background:#fff;border-radius:18px 18px 0 0;padding:16px 16px calc(20px + var(--safe-b));box-shadow:0 -4px 20px rgba(0,0,0,.25)}
+.sheet h2{margin:0 44px 4px 0;font-size:21px}
+.close{position:absolute;top:10px;right:10px;width:38px;height:38px;border:0;border-radius:50%;background:#f1f0eb;font-size:22px;cursor:pointer}
+.mut{color:var(--mut);font-size:14px;margin:4px 0}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.chip{border:1.5px solid var(--line);background:#fff;border-radius:22px;padding:9px 14px;font:inherit;font-size:15px;cursor:pointer;color:var(--fg)}
+.chip.on{border-color:var(--acc);background:var(--acc);color:#fff}
+label{display:block;font-size:14px;color:var(--mut);margin:10px 0 4px}
+textarea,input{width:100%;font:inherit;font-size:16px;padding:10px 12px;border:1px solid #cfcdc5;border-radius:10px;background:#fff;color:var(--fg)}
+textarea{min-height:76px;resize:vertical}
+.btn{display:inline-block;border:0;border-radius:12px;padding:12px 18px;background:#f1f0eb;color:var(--fg);font:inherit;font-weight:600;cursor:pointer;text-decoration:none}
+.btn.pri{background:var(--acc);color:#fff;width:100%;margin-top:14px;font-size:17px}
+.btn:disabled{opacity:.5}
+.warn{background:#fdecec;color:#8c1c1c;border-radius:10px;padding:10px 12px;font-size:14px;margin:10px 0}
+.ok{text-align:center;padding:10px 0}
+.ok .big{font-size:48px}
+.hp{position:absolute;left:-5000px;width:1px;height:1px;overflow:hidden}
+.lbl{white-space:nowrap;transform:translate(-50%,-175%);font-size:12px;font-weight:700;color:#3d3300;pointer-events:none;text-shadow:0 0 3px #fff,0 0 3px #fff,0 0 2px #fff}
+.pin{width:22px!important;height:22px!important;margin:-22px 0 0 -11px!important;background:var(--warn);border:3px solid #fff;border-radius:50% 50% 50% 0;transform:rotate(-45deg);box-shadow:0 2px 4px rgba(0,0,0,.4)}
+.me{width:18px!important;height:18px!important;margin:-9px 0 0 -9px!important;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px rgba(26,115,232,.35)}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<header id="top">
+  <h1>Nesvítí lampa? Dejte nám vědět.</h1>
+  <p>Obec Stanoviště · klepněte na sloup veřejného osvětlení, u kterého je porucha</p>
+</header>
+<div id="fabs"><button class="fab" id="bGps" aria-label="Najít mou polohu">◎</button></div>
+<div id="hint"><span id="hintTxt">Načítám mapu…</span><br><button class="btn" id="bNoPole" hidden>Sloup v mapě nenacházím</button></div>
+<section id="sheet" class="sheet" hidden><button class="close" id="bClose" aria-label="Zavřít">×</button><div id="body"></div></section>
+
+<script src="../lib/leaflet.js"></script>
+<script src="../config.js"></script>
+<script>
+'use strict';
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const API = window.API_URL || window.NOTES_URL || '';
+const DRUHY = ['Nesvítí', 'Bliká', 'Svítí přes den', 'Poškozený sloup nebo svítidlo', 'Jiná závada'];
+const map = L.map('map', {zoomControl: false, attributionControl: false, maxZoom: 20, zoomSnap: .5});
+map.createPane('ortoPane'); map.getPane('ortoPane').style.zIndex = 150;
+map.setView([49.2405, 16.2575], 16);
+let sloupy = [], pick = null, pickMk = null, placing = false;
+
+fetch('../data/orto.json').then(r => r.json()).then(O => {
+  const ov = L.imageOverlay('../orto/overview.jpg', O.find(o => o.n === 'overview.jpg').b, {pane: 'ortoPane'}).addTo(map);
+  const hi = O.filter(o => o.n !== 'overview.jpg').map(o => ({b: L.latLngBounds(o.b), l: L.imageOverlay('../orto/' + o.n, o.b, {pane: 'ortoPane'})}));
+  const upd = () => { const v = map.getBounds().pad(.3), z = map.getZoom() >= 15.5; hi.forEach(o => (z && v.intersects(o.b)) ? map.hasLayer(o.l) || o.l.addTo(map) : map.removeLayer(o.l)); };
+  map.on('moveend', upd); upd();
+  map.setMaxBounds(L.latLngBounds(O.find(o => o.n === 'overview.jpg').b).pad(.2));
+});
+
+const layer = L.layerGroup().addTo(map);
+function draw() {
+  layer.clearLayers();
+  const lab = map.getZoom() >= 17.5;
+  sloupy.forEach(s => {
+    layer.addLayer(L.circleMarker([s.lat, s.lng], {radius: 9, color: '#fff', weight: 2.5, fillColor: s.porucha ? '#d62828' : '#ffd21f', fillOpacity: 1})
+      .on('click', () => openPole(s)));
+    if (lab) layer.addLayer(L.marker([s.lat, s.lng], {interactive: false, icon: L.divIcon({className: 'lbl', html: esc(s.cislo), iconSize: null})}));
+  });
+}
+map.on('zoomend', draw);
+
+function hint(t, noPole) { $('#hintTxt').innerHTML = t; $('#bNoPole').hidden = !noPole; $('#hint').hidden = false; }
+if (!API) hint('Hlášení zatím není spuštěné. Poruchu prosím nahlaste na obecním úřadě.');
+else fetch(API, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({action: 'vo_list'})})
+  .then(r => r.json()).then(j => {
+    sloupy = j.sloupy || [];
+    if (sloupy.length) map.fitBounds(L.latLngBounds(sloupy.map(s => [s.lat, s.lng])).pad(.08), {maxZoom: 18});
+    draw();
+    hint('<b>Klepněte na sloup</b>, u kterého je porucha. Červeně jsou sloupy, jejichž porucha už je nahlášená. Tlačítkem ◎ najdete svou polohu.', true);
+  }).catch(() => hint('Mapu sloupů se nepodařilo načíst. Zkuste to prosím později, nebo poruchu nahlaste na obecním úřadě.'));
+
+$('#bNoPole').onclick = () => { placing = true; hint('Klepněte do mapy na místo, kde je porucha.', false); };
+map.on('click', e => { if (placing) { placing = false; openPole(null, e.latlng); } });
+$('#bClose').onclick = () => { $('#sheet').hidden = true; if (pickMk) { map.removeLayer(pickMk); pickMk = null; } };
+
+function openPole(s, ll) {
+  pick = s ? {sloup: s.cislo, lat: s.lat, lng: s.lng} : {sloup: '', lat: ll.lat, lng: ll.lng};
+  if (pickMk) map.removeLayer(pickMk);
+  pickMk = L.marker([pick.lat, pick.lng], {icon: L.divIcon({className: 'pin'}), interactive: false}).addTo(map);
+  map.panTo([pick.lat, pick.lng]);
+  let druh = '';
+  $('#body').innerHTML = `<h2>${s ? 'Sloup č. ' + esc(s.cislo) : 'Porucha na vybraném místě'}</h2>
+    ${s && s.porucha ? '<div class="warn">U tohoto sloupu už porucha nahlášená je a řešíme ji. Pokud chcete doplnit podrobnosti, můžete hlášení poslat znovu.</div>' : ''}
+    <p class="mut">Co se děje?</p>
+    <div class="chips">${DRUHY.map(d => `<button class="chip" data-d="${esc(d)}">${esc(d)}</button>`).join('')}</div>
+    <label for="fPopis">Popis (nepovinné)</label><textarea id="fPopis" maxlength="2000" placeholder="Např. nesvítí od pondělí, světlo občas problikne…"></textarea>
+    <label for="fJmeno">Jméno (nepovinné)</label><input id="fJmeno" maxlength="100" autocomplete="name">
+    <label for="fKontakt">Telefon nebo e-mail pro případný dotaz (nepovinné)</label><input id="fKontakt" maxlength="120" autocomplete="email">
+    <div class="hp" aria-hidden="true"><label>Web<input id="fWeb" tabindex="-1" autocomplete="off"></label></div>
+    <button class="btn pri" id="fSend" disabled>Odeslat hlášení</button>
+    <p class="mut" style="font-size:12px;margin-top:10px">Údaje slouží jen k řešení poruchy a vidí je pouze obecní úřad.</p>`;
+  document.querySelectorAll('.chip').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.chip').forEach(x => x.classList.toggle('on', x === b)); druh = b.dataset.d; $('#fSend').disabled = false;
+  });
+  $('#fSend').onclick = async () => {
+    const b = $('#fSend'); b.disabled = true; b.textContent = 'Odesílám…';
+    try {
+      const r = await fetch(API, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'}, body: JSON.stringify({action: 'report', ...pick, druh,
+        popis: $('#fPopis').value, jmeno: $('#fJmeno').value, kontakt: $('#fKontakt').value, web: $('#fWeb').value})});
+      const j = await r.json(); if (!j.ok) throw new Error(j.error);
+      if (s) { s.porucha = true; draw(); }
+      $('#body').innerHTML = `<div class="ok"><div class="big">✓</div><h2 style="margin:0">Děkujeme!</h2><p class="mut">Hlášení jsme přijali a předáme ho k opravě.</p><button class="btn" id="bDone">Zavřít</button></div>`;
+      $('#bDone').onclick = () => $('#bClose').click();
+    } catch (e) {
+      b.disabled = false; b.textContent = 'Odeslat hlášení';
+      b.insertAdjacentHTML('afterend', `<div class="warn">Hlášení se nepodařilo odeslat${e.message === 'limit' ? ' (příliš mnoho hlášení, zkuste to za chvíli)' : ''}. Zkuste to prosím znovu, nebo poruchu nahlaste na obecním úřadě.</div>`);
+    }
+  };
+  $('#sheet').hidden = false;
+}
+
+let watch = null, me = null, meC = null, first = true;
+$('#bGps').onclick = () => {
+  if (watch !== null) { navigator.geolocation.clearWatch(watch); watch = null; $('#bGps').classList.remove('on'); if (me) { map.removeLayer(me); map.removeLayer(meC); me = meC = null; } return; }
+  if (!navigator.geolocation) return;
+  first = true;
+  watch = navigator.geolocation.watchPosition(p => {
+    const ll = [p.coords.latitude, p.coords.longitude]; $('#bGps').classList.add('on');
+    if (!me) { meC = L.circle(ll, {radius: p.coords.accuracy, weight: 1, color: '#1a73e8', fillOpacity: .12, interactive: false}).addTo(map); me = L.marker(ll, {icon: L.divIcon({className: 'me'}), interactive: false}).addTo(map); }
+    else { me.setLatLng(ll); meC.setLatLng(ll).setRadius(p.coords.accuracy); }
+    if (first) { first = false; map.setView(ll, 18.5); }
+  }, () => { hint('Polohu se nepodařilo zjistit. Najděte prosím místo v mapě sami.', true); watch = null; }, {enableHighAccuracy: true, maximumAge: 5000, timeout: 20000});
+};
+</script>
+</body>
+</html>
