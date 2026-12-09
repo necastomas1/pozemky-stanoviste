@@ -304,8 +304,8 @@ function drawVo() {
   voLayer.clearLayers();
   const lab = map.getZoom() >= 17;
   allPoles().forEach(s => {
-    voLayer.addLayer(L.circleMarker([s.lat, s.lng], {pane: 'markerPane', radius: 7, color: s.nove ? '#1a73e8' : '#fff', weight: 2.5, fillColor: '#ffd21f', fillOpacity: 1})
-      .on('click', () => survey ? null : openSloup(s)));
+    voLayer.addLayer(L.circleMarker([s.lat, s.lng], {pane: 'markerPane', radius: survey ? 10 : 7, color: s.nove ? '#1a73e8' : '#fff', weight: 2.5, fillColor: '#ffd21f', fillOpacity: 1, bubblingMouseEvents: false})
+      .on('click', ev => { L.DomEvent.stop(ev); openSloup(s); }));
     if (lab) voLayer.addLayer(L.marker([s.lat, s.lng], {interactive: false, icon: L.divIcon({className: 'lbl vo', html: esc(s.c), iconSize: null})}));
   });
 }
@@ -333,7 +333,7 @@ function openSloup(s) {
     n.lat = +lastPos.ll[0].toFixed(7); n.lng = +lastPos.ll[1].toFixed(7); saveNove(); drawVo(); msg(`Přesunuto (přesnost ±${Math.round(lastPos.acc)} m).`);
   };
   $('#sDel').onclick = () => { const b = $('#sDel'); if (b.dataset.c !== '1') { b.dataset.c = '1'; b.textContent = 'Opravdu smazat?'; return; }
-    nove = nove.filter(x => x.id !== s.id); saveNove(); drawVo(); $('#sheet').hidden = true; };
+    nove = nove.filter(x => x.id !== s.id); saveNove(); drawVo(); $('#sheet').hidden = true; if (survey) surveyUpd(`Sloup č. <b>${esc(s.c)}</b> smazán.`); };
 }
 
 function exportText() {
@@ -367,9 +367,9 @@ function startSurvey() {
   if (!voOn) $('#bVo').click();
   $('#here').hidden = true; $('#survey').hidden = false;
   if (watch === null) $('#bGps').click(); else firstFix = true;
-  surveyUpd();
+  drawVo(); surveyUpd();
 }
-function stopSurvey() { survey = false; $('#survey').hidden = true; if (lastPos && watch !== null) onPos({coords: {latitude: lastPos.ll[0], longitude: lastPos.ll[1], accuracy: lastPos.acc}}); }
+function stopSurvey() { survey = false; $('#survey').hidden = true; drawVo(); if (lastPos && watch !== null) onPos({coords: {latitude: lastPos.ll[0], longitude: lastPos.ll[1], accuracy: lastPos.acc}}); }
 function surveyUpd(t) {
   const acc = lastPos ? Math.round(lastPos.acc) : null;
   $('#svAcc').innerHTML = t || (acc === null ? 'Čekám na polohu…' : `Přesnost polohy ±${acc} m${acc > 8 ? ' – <b>počkej, až se zpřesní</b>' : ''} · další číslo: <b>${nextNo()}</b>`);
